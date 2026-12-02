@@ -1,42 +1,28 @@
 /**
  * Handler
- * test the interface for our default service handler.
+ * test the interface of the report handler.
+ *
+ * The old tests here called Handler.init() and expected EMISSINGCONFIG and
+ * EDISABLED errors from Handler.fn(). Since the ESM conversion the handler has
+ * no .init(), and the controller in ab-utils checks config and "enable"
+ * before a handler runs, so those cases are not this handler's job anymore.
  */
-import _ from "lodash";
 import { expect } from "chai";
-import defaultConfig from "../../config/local.js";
-// NOTE: This test was written for a handler with .init() and .fn(); the report handler
-// (handlers/report.js) has .fn() but no .init(). Update or skip tests that call Handler.init().
 import Handler from "../../handlers/report.js";
 
 describe("custom_reports: handler", function () {
-   // Check for proper initialization
-   describe("-> missing config", function () {
-      it("should return an error when receiving a job request #missingconfig ", function (done) {
-         // Handler.init(null) - not available on report handler
-         var request = {};
-         Handler.fn(request, (err, response) => {
-            expect(err).to.exist;
-            expect(err).to.have.property("code", "EMISSINGCONFIG");
-            expect(response).to.not.exist;
-            done();
-         });
-      });
+   it("answers the custom_reports.report key", function () {
+      expect(Handler).to.have.property("key", "custom_reports.report");
    });
 
-   // handle a disabled state:
-   describe("-> disabled ", function () {
-      var disabledConfig = _.clone(defaultConfig, true);
-      disabledConfig.enable = false;
+   it("has a request function", function () {
+      expect(Handler.fn).to.be.a("function");
+   });
 
-      it("should return an error when receiving a job request #disabled ", function (done) {
-         Handler.init({ config: disabledConfig });
-         var request = {};
-         Handler.fn(request, (err, response) => {
-            expect(err).to.have.property("code", "EDISABLED");
-            expect(response).to.not.exist;
-            done();
-         });
+   it("requires a reportKey and accepts optional data", function () {
+      expect(Handler.inputValidation).to.deep.include({
+         reportKey: { string: true, required: true },
+         data: { object: true, required: false },
       });
    });
 });
