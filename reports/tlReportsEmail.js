@@ -149,10 +149,24 @@ function fileSafe(text) {
    return String(text ?? "").replace(/[^A-Za-z0-9_-]+/g, "-");
 }
 
+// notification_email answers only after the SMTP server took the message,
+// which can take longer than the default 5 s request timeout. A shorter wait
+// marked sent emails as "skipped". Fewer tries than the default 5 keep one
+// stuck email from holding up the rest for long (notification_email drops
+// repeated requests, so a retry does not send twice).
+const EMAIL_REQUEST_TIMEOUT = 3 * 60 * 1000;
+const EMAIL_REQUEST_ATTEMPTS = 3;
+
 function sendEmail(req, email) {
    return new Promise((resolve, reject) => {
-      req.serviceRequest("notification_email.email", { email }, (err) =>
-         err ? reject(err) : resolve(),
+      req.serviceRequest(
+         "notification_email.email",
+         { email },
+         {
+            timeout: EMAIL_REQUEST_TIMEOUT,
+            maxAttempts: EMAIL_REQUEST_ATTEMPTS,
+         },
+         (err) => (err ? reject(err) : resolve()),
       );
    });
 }
