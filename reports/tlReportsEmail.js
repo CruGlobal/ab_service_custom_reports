@@ -137,11 +137,10 @@ function mergeRcInfos(results) {
 
 function emailHtml(fyPeriod) {
    return [
-      `<p>Dear Team Leader,</p>`,
-      `<p>The fiscal month ${fyPeriod} is closed. Attached are your team's`,
-      ` RC Balances and Budget vs. Actual reports.</p>`,
-      `<p>团队负责人您好，</p>`,
-      `<p>财务月份 ${fyPeriod} 已关账。附件是您团队的 RC 余额报告和预算与实际支出报告。</p>`,
+      `<p>亲爱的领袖，</p>`,
+      `<p>财务月 ${fyPeriod} 已关月。附件是您团队的 RC 余额报告和预算与实际支出报告。</p>`,
+      `<p>如有问题请联系却行团队。</p>`,
+      `<p>谢谢。</p>`,
    ].join("");
 }
 
@@ -242,7 +241,7 @@ export async function sendTlReports(AB, req, opts) {
       await sendEmail(req, {
          to: [to],
          from: opts.from || DEFAULT_FROM,
-         subject: `Team Finance Reports ${fyPeriod} / 团队财务报告 ${fyPeriod}`,
+         subject: `${fyPeriod} 团队财务报告`,
          html: emailHtml(fyPeriod),
          attachments: [
             {
