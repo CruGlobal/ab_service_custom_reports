@@ -1,6 +1,6 @@
 /**
  * tlReportsEmail
- * Email Team Leaders (TL) the "RC Balances" and "Budget vs. Actual" reports
+ * Email Team Leaders (TL) the "Team Monthly" and "Budget vs. Actual" reports
  * of a closed fiscal month, as two PDF attachments. Used by
  * handlers/tl-reports-email-all.js. This is a helper, not a web report.
  *
@@ -8,10 +8,11 @@
  * TL, for each team the TL leads, so the numbers match what the TL sees on
  * screen for those teams.
  */
-import balanceReport from "./balance-report.js";
+import utils from "./_utils.js";
 import budgetVsExpense from "./budget-vs-expense.js";
+import teamMonthly from "./team-monthly.js";
 import {
-   buildRcBalancePdf,
+   buildTeamMonthlyPdf,
    buildBudgetVsExpensePdf,
 } from "./pdf/tlReportsPdf.js";
 
@@ -113,32 +114,32 @@ export async function loadTeamLeaders(AB) {
    return leaders;
 }
 
-function mergeRcBalanceItems(results) {
-   const byTitle = {};
-   results.forEach((viewData) => {
-      (viewData?.items ?? []).forEach((item) => {
-         byTitle[item.title] = byTitle[item.title] ?? item;
-      });
-   });
-   return Object.values(byTitle).sort((a, b) =>
-      (a.title ?? "")
-         .toLowerCase()
-         .localeCompare((b.title ?? "").toLowerCase()),
-   );
-}
-
-function mergeRcInfos(results) {
-   const rcInfos = {};
+// Merge one key ("rcs" or "rc_infos") of each team's report data. An RC that
+// shows up for two teams has the same numbers in both.
+function mergeByRc(results, key) {
+   const merged = {};
    results.forEach((data) => {
-      Object.assign(rcInfos, data?.rc_infos ?? {});
+      Object.assign(merged, data?.[key] ?? {});
    });
-   return rcInfos;
+   return merged;
 }
 
-function emailHtml(fyPeriod) {
+// Staff know calendar months, not fiscal ones: "FY25 M07" => "2025/01".
+export function calendarMonth(fyPeriod) {
+   return utils.convertFYtoDate(fyPeriod) ?? fyPeriod;
+}
+
+// The months a fiscal year's actuals cover, up to the closed month:
+// "FY25 M07" => "2024/07 - 2025/01".
+export function fiscalRange(fyPeriod) {
+   const fyYear = fyPeriod.split(" ")[0];
+   return `${calendarMonth(`${fyYear} M01`)} - ${calendarMonth(fyPeriod)}`;
+}
+
+export function emailHtml(month) {
    return [
       `<p>亲爱的领袖，</p>`,
-      `<p>财务月 ${fyPeriod} 已关月。附件是您团队的 RC 余额报告和预算与实际支出报告。</p>`,
+      `<p>财务月 ${month} 已关月。附件是您团队的团队月度收支报告和预算与实际支出报告。</p>`,
       `<p>如有问题请联系却行团队。</p>`,
       `<p>谢谢。</p>`,
    ].join("");
@@ -210,48 +211,58 @@ export async function sendTlReports(AB, req, opts) {
       tlReq._user = { ...user, SITE_ROLE: [] };
 
       const fyYear = fyPeriod.split(" ")[0];
+      const month = calendarMonth(fyPeriod);
 
-      const balanceResults = [];
+      const monthlyResults = [];
       const budgetResults = [];
       for (const team of teams) {
-         balanceResults.push(
-            await balanceReport.prepareData(
+         monthlyResults.push(
+            await teamMonthly.prepareData(
                AB,
-               { rc: "team", team, fyper: fyPeriod },
+               { Teams: team, fyper: fyPeriod },
                tlReq,
             ),
          );
          budgetResults.push(
-            await budgetVsExpense.prepareData(AB, { team, fyYear }, tlReq),
+            await budgetVsExpense.prepareData(
+               AB,
+               { team, fyYear, endFyPeriod: fyPeriod },
+               tlReq,
+            ),
          );
       }
 
-      const items = mergeRcBalanceItems(balanceResults);
-      const rcInfos = mergeRcInfos(budgetResults);
-      if (!items.length && !Object.keys(rcInfos).length) {
+      const rcs = mergeByRc(monthlyResults, "rcs");
+      const rcInfos = mergeByRc(budgetResults, "rc_infos");
+      if (!Object.keys(rcs).length && !Object.keys(rcInfos).length) {
          return skip("no RC data");
       }
 
       const tlName = user.username;
-      const [rcBalancePdf, budgetPdf] = await Promise.all([
-         buildRcBalancePdf({ fyPeriod, tlName, items }),
-         buildBudgetVsExpensePdf({ fyYear, tlName, rcInfos }),
+      const [monthlyPdf, budgetPdf] = await Promise.all([
+         buildTeamMonthlyPdf({ month, tlName, rcs }),
+         buildBudgetVsExpensePdf({
+            fyYear,
+            range: fiscalRange(fyPeriod),
+            tlName,
+            rcInfos,
+         }),
       ]);
 
       await sendEmail(req, {
          to: [to],
          from: opts.from || DEFAULT_FROM,
-         subject: `${fyPeriod} 团队财务报告`,
-         html: emailHtml(fyPeriod),
+         subject: `${month} 团队财务报告`,
+         html: emailHtml(month),
          attachments: [
             {
-               filename: `RC-Balance-${fileSafe(fyPeriod)}.pdf`,
-               content: rcBalancePdf.toString("base64"),
+               filename: `Team-Monthly-${fileSafe(month)}.pdf`,
+               content: monthlyPdf.toString("base64"),
                encoding: "base64",
                contentType: "application/pdf",
             },
             {
-               filename: `Budget-vs-Expense-${fileSafe(fyYear)}.pdf`,
+               filename: `Budget-vs-Actual-${fileSafe(month)}.pdf`,
                content: budgetPdf.toString("base64"),
                encoding: "base64",
                contentType: "application/pdf",
