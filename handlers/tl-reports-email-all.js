@@ -1,6 +1,6 @@
 /**
  * tl-reports-email-all
- * Email every Team Leader the "RC Balances" and "Budget vs. Actual" reports
+ * Email every Team Leader the "Team Monthly" and "Budget vs. Actual" reports
  * of a closed fiscal month (the work is in reports/tlReportsEmail.js).
  *
  * Called by the TLReportsEmail process task (process_manager) when a Fiscal
