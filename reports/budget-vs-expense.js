@@ -77,6 +77,15 @@ const FilterOutRC = [
 
 let inactiveRCs = [];
 
+// "FY25 M07" => 2507, so periods compare as numbers. null when not a period.
+function periodNumber(fyPeriod) {
+   const m = /^FY(\d{2,4}) M(\d{1,2})$/.exec(
+      (fyPeriod ?? "").toString().trim(),
+   );
+   if (!m) return null;
+   return parseInt(m[1].slice(-2)) * 100 + parseInt(m[2]);
+}
+
 function sort(a, b) {
    return (a ?? "")
       .toString()
@@ -245,7 +254,9 @@ async function getActualExpense(modelTeamJEArchive, teams, rcs, year) {
 }
 
 export default {
-   prepareData: async (AB, { team, mcc, rc, fyYear }, req) => {
+   // endFyPeriod (optional, ex "FY25 M07"): count actual expenses only up to
+   // this month. The web page does not pass it.
+   prepareData: async (AB, { team, mcc, rc, fyYear, endFyPeriod }, req) => {
       const data = {
          current_path: __dirname,
          title: {
@@ -484,7 +495,16 @@ export default {
       // }
       data.expense_infos = {};
 
+      const fieldPeriod = queryTeamJEArchive.fieldByID(FIELD_IDS.EXPENSE_YEAR);
+      const endPeriod = fieldPeriod ? periodNumber(endFyPeriod) : null;
+
       expenses.forEach((e) => {
+         if (endPeriod != null) {
+            const period = periodNumber(
+               e[`${fieldPeriod.alias}.${fieldPeriod.columnName}`],
+            );
+            if (period != null && period > endPeriod) return;
+         }
          const RC = e[`${fieldRC.alias}.${fieldRC.columnName}`];
          const Project_Number =
             e[`${fieldProjectNumber.alias}.${fieldProjectNumber.columnName}`];

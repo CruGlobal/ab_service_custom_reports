@@ -104,6 +104,10 @@ async function getBalances(AB, req, teams, rcs, fyper) {
       rcs = await _getRC(AB, req, teams);
    }
 
+   // No RCs: return nothing. Without an RC rule the query below would return
+   // the balances of every RC in the period.
+   if (!rcs?.length) return [];
+
    // Pull Balances with all of my RCs
    if (rcs?.length) {
       rules.push({

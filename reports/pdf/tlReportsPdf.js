@@ -1,10 +1,10 @@
 /**
  * tlReportsPdf
  * Build the PDF files that are emailed to Team Leaders when a fiscal month
- * is closed: "RC Balances" and "Budget vs. Actual".
+ * is closed: "Team Monthly Report" and "Budget vs. Actual".
  *
  * Both builders take the data the web reports already prepare
- * (balance-report.js and budget-vs-expense.js prepareData()) so the PDF shows
+ * (team-monthly.js and budget-vs-expense.js prepareData()) so the PDF shows
  * the same numbers as the screen.
  */
 import path from "path";
@@ -98,6 +98,8 @@ const STYLES = {
    subtitle: { fontSize: 12, color: "#475466", margin: [0, 0, 0, 2] },
    meta: { fontSize: 10, color: "#475466", margin: [0, 0, 0, 12] },
    th: { bold: true, fillColor: "#D3D3D3" },
+   section: { bold: true, fillColor: "#F0F0F0" },
+   summary: { fontSize: 10, margin: [0, 0, 0, 10] },
    total: { bold: true },
    footer: { fontSize: 8, color: "#888888" },
 };
@@ -110,55 +112,133 @@ function today() {
    return new Date().toISOString().slice(0, 10);
 }
 
+function detailRows(title, list) {
+   const rows = [[txt(title, { colSpan: 3, style: "section" }), "", ""]];
+   (list ?? []).forEach((je) => {
+      rows.push([
+         txt(je._dateFormat ?? ""),
+         txt(je.description ?? ""),
+         txt(money(je.debit || je.credit), { alignment: "right" }),
+      ]);
+   });
+   return rows;
+}
+
 /**
- * @function buildRcBalancePdf
+ * @function buildTeamMonthlyPdf
  * @param {object} opts
- * @param {string} opts.fyPeriod  the closed fiscal month, ex "FY25 M06"
- * @param {string} opts.tlName    the Team Leader's display name
- * @param {array}  opts.items     [{ title: RC Name, value: balance }]
- *                                (viewData.items of balance-report.js)
+ * @param {string} opts.month   the closed month as a calendar month, ex "2025/01"
+ * @param {string} opts.tlName  the Team Leader's display name
+ * @param {object} opts.rcs     data.rcs of team-monthly.js:
+ *                              { RC: { begin, income, expense, transfers, end,
+ *                                      details?: { expenses, income,
+ *                                                  transfers } } }
  * @param {string} [opts.generatedAt]
  * @return {Promise<Buffer>}
  */
-export function buildRcBalancePdf({ fyPeriod, tlName, items, generatedAt }) {
-   const rows = (items ?? []).map((item) => [
-      txt(item.title),
-      txt(money(item.value), { alignment: "right" }),
+export function buildTeamMonthlyPdf({ month, tlName, rcs, generatedAt }) {
+   const rcNames = Object.keys(rcs ?? {}).sort((a, b) =>
+      (a ?? "").toLowerCase().localeCompare((b ?? "").toLowerCase()),
+   );
+
+   const summary = rcNames.map((rcName) => [
+      txt(rcName),
+      ...["begin", "income", "expense", "transfers", "end"].map((k) =>
+         txt(money(rcs[rcName]?.[k]), { alignment: "right" }),
+      ),
    ]);
-   if (!rows.length) {
-      rows.push([txt("No data", { colSpan: 2, color: "#888888" }), ""]);
+   if (!summary.length) {
+      summary.push([
+         txt("No data", { colSpan: 6, color: "#888888" }),
+         "",
+         "",
+         "",
+         "",
+         "",
+      ]);
    }
 
+   const details = [];
+   rcNames.forEach((rcName) => {
+      const d = rcs[rcName]?.details;
+      if (!d) return;
+      details.push({
+         table: {
+            headerRows: 1,
+            widths: [70, "*", 90],
+            body: [
+               [txt(rcName, { colSpan: 3, style: "th" }), "", ""],
+               ...detailRows("Expenses", d.expenses),
+               ...detailRows("Income", d.income),
+               ...detailRows("Transfers", d.transfers),
+            ],
+         },
+         layout: "lightHorizontalLines",
+         margin: [0, 12, 0, 0],
+      });
+   });
+
    return createBuffer({
-      info: { title: `RC Balances ${fyPeriod}` },
+      info: { title: `Team Monthly Report ${month}` },
       pageMargins: [40, 40, 40, 50],
-      defaultStyle: { font: "Roboto", fontSize: 10 },
+      defaultStyle: { font: "Roboto", fontSize: 9 },
       styles: STYLES,
       footer: footer(generatedAt ?? today()),
       content: [
-         ...header("RC Balances", `FY Period: ${fyPeriod}`, tlName),
+         ...header("Team Monthly Report", `FY Period: ${month}`, tlName),
          {
             table: {
                headerRows: 1,
-               widths: ["*", 120],
+               widths: ["*", 70, 65, 65, 65, 70],
                body: [
                   [
                      txt("Responsibility Centre", { style: "th" }),
-                     txt("Balance", { style: "th", alignment: "right" }),
+                     txt("Beginning Balance", {
+                        style: "th",
+                        alignment: "right",
+                     }),
+                     txt("Income", { style: "th", alignment: "right" }),
+                     txt("Expense", { style: "th", alignment: "right" }),
+                     txt("Transfers", { style: "th", alignment: "right" }),
+                     txt("Ending Balance", { style: "th", alignment: "right" }),
                   ],
-                  ...rows,
+                  ...summary,
                ],
             },
             layout: "lightHorizontalLines",
          },
+         ...details,
       ],
    });
 }
 
+// Same rule and colors as the web page (budget-vs-expense.ejs): red when the
+// actual expense is over 100% of the budget, yellow when under 20% (a project
+// with no budget is 0%, so yellow too).
+const ROW_COLORS = {
+   red: { fillColor: "#e35151", color: "#ffffff" },
+   yellow: { fillColor: "#f5f360" },
+};
+const COLOR_ORDER = { red: 0, yellow: 1, none: 2 };
+
+export const BUDGET_SUMMARY =
+   "下面是截止本月的预算和实际支出报告，标红的项目为支出高于预算100%，标黄的项目为支出低于预算20%";
+
+export function rowColor(actual, budget) {
+   const ratio = actual && budget ? (actual / budget) * 100 : 0;
+   if (ratio > 100) return "red";
+   if (ratio < 20) return "yellow";
+   return "none";
+}
+
 /**
  * @function buildBudgetVsExpensePdf
+ * Rows are sorted red first, then yellow, then the rest (by project number
+ * inside each color).
  * @param {object} opts
  * @param {string} opts.fyYear    ex "FY25"
+ * @param {string} opts.range     the months the actuals cover, as calendar
+ *                                months, ex "2024/07 - 2025/01"
  * @param {string} opts.tlName
  * @param {object} opts.rcInfos   data.rc_infos of budget-vs-expense.js:
  *                                { RC: { total_budget_amount,
@@ -170,6 +250,7 @@ export function buildRcBalancePdf({ fyPeriod, tlName, items, generatedAt }) {
  */
 export function buildBudgetVsExpensePdf({
    fyYear,
+   range,
    tlName,
    rcInfos,
    generatedAt,
@@ -204,15 +285,28 @@ export function buildBudgetVsExpensePdf({
          .filter(
             (k) => k != "total_budget_amount" && k != "total_actual_expense",
          )
-         .sort()
-         .forEach((projectNumber) => {
+         .map((projectNumber) => {
             const p = rc[projectNumber];
+            return {
+               projectNumber,
+               p,
+               color: rowColor(p.actual_expense, p.budget_amount),
+            };
+         })
+         .sort(
+            (a, b) =>
+               COLOR_ORDER[a.color] - COLOR_ORDER[b.color] ||
+               a.projectNumber.localeCompare(b.projectNumber),
+         )
+         .forEach(({ projectNumber, p, color }) => {
+            const style = ROW_COLORS[color] ?? {};
             body.push([
-               txt(projectNumber),
-               txt(p.project_name),
-               txt(money(p.budget_amount), { alignment: "right" }),
-               txt(money(p.actual_expense), { alignment: "right" }),
+               txt(projectNumber, style),
+               txt(p.project_name, style),
+               txt(money(p.budget_amount), { ...style, alignment: "right" }),
+               txt(money(p.actual_expense), { ...style, alignment: "right" }),
                txt(percent(p.actual_expense, p.budget_amount), {
+                  ...style,
                   alignment: "right",
                }),
             ]);
@@ -265,7 +359,8 @@ export function buildBudgetVsExpensePdf({
       styles: STYLES,
       footer: footer(generatedAt ?? today()),
       content: [
-         ...header("Budget vs. Actual", `Fiscal Year: ${fyYear}`, tlName),
+         txt(BUDGET_SUMMARY, { style: "summary" }),
+         ...header("Budget vs. Actual", `${fyYear}: ${range ?? ""}`, tlName),
          {
             table: {
                headerRows: 1,
@@ -278,4 +373,4 @@ export function buildBudgetVsExpensePdf({
    });
 }
 
-export default { buildRcBalancePdf, buildBudgetVsExpensePdf };
+export default { buildTeamMonthlyPdf, buildBudgetVsExpensePdf };
