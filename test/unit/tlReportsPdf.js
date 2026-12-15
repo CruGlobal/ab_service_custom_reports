@@ -224,21 +224,35 @@ describe("custom_reports: tlReportsPdf", function () {
    });
 
    it("shows each team's name above its RCs (Budget vs. Actual)", async function () {
-      const shared = {
-         total_budget_amount: 1000,
-         total_actual_expense: 500,
-         "P-1": {
-            project_name: "Shared",
-            budget_amount: 1000,
-            actual_expense: 500,
-         },
-      };
+      // RC-1 has projects of both teams, so it shows under each team with
+      // that team's projects only (like on production).
       const teams = [
-         { name: "麦田禾场", rcInfos: { "RC-1": shared } },
+         {
+            name: "麦田禾场",
+            rcInfos: {
+               "RC-1": {
+                  total_budget_amount: 1000,
+                  total_actual_expense: 500,
+                  "P-1": {
+                     project_name: "Team A project",
+                     budget_amount: 1000,
+                     actual_expense: 500,
+                  },
+               },
+            },
+         },
          {
             name: "广州城光",
             rcInfos: {
-               "RC-1": shared,
+               "RC-1": {
+                  total_budget_amount: 100,
+                  total_actual_expense: 50,
+                  "P-9": {
+                     project_name: "Team B project",
+                     budget_amount: 100,
+                     actual_expense: 50,
+                  },
+               },
                "RC-2": {
                   total_budget_amount: 200,
                   total_actual_expense: 300,
@@ -266,17 +280,17 @@ describe("custom_reports: tlReportsPdf", function () {
          "Total RC-1",
          teamLabel("广州城光"),
          "RC-1",
-         "P-1",
+         "P-9",
          "Total RC-1",
          "RC-2",
          "P-2",
          "Total RC-2",
          "Grand total",
       ]);
-      // RC-1 shows under both teams but counts once in the grand total
+      // every section adds to the grand total: 1000 + 100 + 200, 500 + 50 + 300
       const grand = rows[rows.length - 1];
-      expect(grand[2]).to.equal("1,200.00");
-      expect(grand[3]).to.equal("800.00");
+      expect(grand[2]).to.equal("1,300.00");
+      expect(grand[3]).to.equal("850.00");
 
       const buffer = await buildBudgetVsExpensePdf({
          fyYear: "FY25",

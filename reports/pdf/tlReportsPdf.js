@@ -312,9 +312,12 @@ export function buildBudgetVsExpensePdf(opts) {
  *                                Used when opts.teams is not given.
  * @param {object[]} [opts.teams] [{ name, rcInfos }] one entry per Ministry
  *                                Team, in the order to show. Each team's name
- *                                is shown above its RCs. An RC in two teams
- *                                shows under both, but counts once in the
- *                                grand total.
+ *                                is shown above its RCs. Budgets and
+ *                                expenses are grouped by the team on each
+ *                                project, so one RC can show under two teams,
+ *                                each with its own projects. Every section
+ *                                adds to the grand total (no project is in
+ *                                two teams, so nothing counts twice).
  * @param {string} [opts.generatedAt]
  * @return {object}
  */
@@ -338,7 +341,6 @@ export function budgetVsExpenseDoc({
 
    let totalBudget = 0;
    let totalActual = 0;
-   const counted = new Set();
 
    const groups = groupsOf(teams, "rcInfos", rcInfos);
 
@@ -401,8 +403,6 @@ export function budgetVsExpenseDoc({
             alignment: "right",
          }),
       ]);
-      if (counted.has(rcName)) return;
-      counted.add(rcName);
       totalBudget += rc.total_budget_amount ?? 0;
       totalActual += rc.total_actual_expense ?? 0;
    }
