@@ -114,14 +114,12 @@ export async function loadTeamLeaders(AB) {
    return leaders;
 }
 
-// Merge one key ("rcs" or "rc_infos") of each team's report data. An RC that
-// shows up for two teams has the same numbers in both.
-function mergeByRc(results, key) {
-   const merged = {};
-   results.forEach((data) => {
-      Object.assign(merged, data?.[key] ?? {});
-   });
-   return merged;
+// One entry per team, so the PDFs can show each team's name above its RCs.
+export function teamGroups(teams, results, key, as) {
+   return teams.map((name, i) => ({
+      name,
+      [as]: results[i]?.[key] ?? {},
+   }));
 }
 
 // Staff know calendar months, not fiscal ones: "FY25 M07" => "2025/01".
@@ -232,20 +230,26 @@ export async function sendTlReports(AB, req, opts) {
          );
       }
 
-      const rcs = mergeByRc(monthlyResults, "rcs");
-      const rcInfos = mergeByRc(budgetResults, "rc_infos");
-      if (!Object.keys(rcs).length && !Object.keys(rcInfos).length) {
+      const monthlyTeams = teamGroups(teams, monthlyResults, "rcs", "rcs");
+      const budgetTeams = teamGroups(
+         teams,
+         budgetResults,
+         "rc_infos",
+         "rcInfos",
+      );
+      const hasRc = (list, key) => list.some((t) => Object.keys(t[key]).length);
+      if (!hasRc(monthlyTeams, "rcs") && !hasRc(budgetTeams, "rcInfos")) {
          return skip("no RC data");
       }
 
       const tlName = user.username;
       const [monthlyPdf, budgetPdf] = await Promise.all([
-         buildTeamMonthlyPdf({ month, tlName, rcs }),
+         buildTeamMonthlyPdf({ month, tlName, teams: monthlyTeams }),
          buildBudgetVsExpensePdf({
             fyYear,
             range: fiscalRange(fyPeriod),
             tlName,
-            rcInfos,
+            teams: budgetTeams,
          }),
       ]);
 

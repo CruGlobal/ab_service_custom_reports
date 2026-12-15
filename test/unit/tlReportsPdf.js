@@ -8,13 +8,31 @@ import path from "path";
 import {
    buildTeamMonthlyPdf,
    buildBudgetVsExpensePdf,
+   teamMonthlyDoc,
+   budgetVsExpenseDoc,
+   teamLabel,
    rowColor,
 } from "../../reports/pdf/tlReportsPdf.js";
 import {
    calendarMonth,
    fiscalRange,
    emailHtml,
+   teamGroups,
 } from "../../reports/tlReportsEmail.js";
+
+// The text of every cell in a pdfmake table body, row by row.
+function cellTexts(body) {
+   return body.map((row) => row.map((cell) => cell?.text ?? ""));
+}
+
+const RC = (name) => ({
+   name,
+   begin: 100,
+   income: 10,
+   expense: 5,
+   transfers: 0,
+   end: 105,
+});
 
 function isPdf(buffer) {
    return (
@@ -146,5 +164,154 @@ describe("custom_reports: tlReportsPdf", function () {
       });
       expect(isPdf(buffer)).to.equal(true);
       keep("Budget-vs-Actual-2026-01.pdf", buffer);
+   });
+
+   it("shows each team's name above its RCs (Team Monthly)", async function () {
+      const teams = [
+         {
+            name: "麦田禾场",
+            rcs: {
+               "Q4GZ-B": RC("Q4GZ-B"),
+               "Q4GZ-A": {
+                  ...RC("Q4GZ-A"),
+                  details: {
+                     expenses: [{ _dateFormat: "01/12/2024", debit: 5 }],
+                     income: [],
+                     transfers: [],
+                  },
+               },
+            },
+         },
+         { name: "Empty team", rcs: {} },
+         { name: "广州城光", rcs: { "Q3MT-C": RC("Q3MT-C") } },
+      ];
+      const doc = teamMonthlyDoc({ month: "2024/12", tlName: "TL", teams });
+      const summary = cellTexts(doc.content[3].table.body).map((r) => r[0]);
+      expect(summary).to.deep.equal([
+         "Responsibility Centre",
+         teamLabel("麦田禾场"),
+         "Q4GZ-A",
+         "Q4GZ-B",
+         teamLabel("广州城光"),
+         "Q3MT-C",
+      ]);
+      // the detail table has the team row above the RC row
+      const detail = cellTexts(doc.content[4].table.body).map((r) => r[0]);
+      expect(detail.slice(0, 2)).to.deep.equal([
+         teamLabel("麦田禾场"),
+         "Q4GZ-A",
+      ]);
+      expect(doc.content[4].table.headerRows).to.equal(2);
+      expect(doc.content).to.have.length(5);
+
+      const buffer = await buildTeamMonthlyPdf({
+         month: "2024/12",
+         tlName: "TL",
+         teams,
+      });
+      expect(isPdf(buffer)).to.equal(true);
+      keep("Team-Monthly-teams.pdf", buffer);
+   });
+
+   it("shows no team row when no teams are given", function () {
+      const doc = teamMonthlyDoc({
+         month: "2024/12",
+         tlName: "TL",
+         rcs: { "Q4GZ-A": RC("Q4GZ-A") },
+      });
+      const summary = cellTexts(doc.content[3].table.body).map((r) => r[0]);
+      expect(summary).to.deep.equal(["Responsibility Centre", "Q4GZ-A"]);
+   });
+
+   it("shows each team's name above its RCs (Budget vs. Actual)", async function () {
+      // RC-1 has projects of both teams, so it shows under each team with
+      // that team's projects only (like on production).
+      const teams = [
+         {
+            name: "麦田禾场",
+            rcInfos: {
+               "RC-1": {
+                  total_budget_amount: 1000,
+                  total_actual_expense: 500,
+                  "P-1": {
+                     project_name: "Team A project",
+                     budget_amount: 1000,
+                     actual_expense: 500,
+                  },
+               },
+            },
+         },
+         {
+            name: "广州城光",
+            rcInfos: {
+               "RC-1": {
+                  total_budget_amount: 100,
+                  total_actual_expense: 50,
+                  "P-9": {
+                     project_name: "Team B project",
+                     budget_amount: 100,
+                     actual_expense: 50,
+                  },
+               },
+               "RC-2": {
+                  total_budget_amount: 200,
+                  total_actual_expense: 300,
+                  "P-2": {
+                     project_name: "Other",
+                     budget_amount: 200,
+                     actual_expense: 300,
+                  },
+               },
+            },
+         },
+      ];
+      const doc = budgetVsExpenseDoc({
+         fyYear: "FY25",
+         range: "2024/07 - 2024/12",
+         tlName: "TL",
+         teams,
+      });
+      const rows = cellTexts(doc.content[4].table.body);
+      expect(rows.map((r) => r[0])).to.deep.equal([
+         "Project",
+         teamLabel("麦田禾场"),
+         "RC-1",
+         "P-1",
+         "Total RC-1",
+         teamLabel("广州城光"),
+         "RC-1",
+         "P-9",
+         "Total RC-1",
+         "RC-2",
+         "P-2",
+         "Total RC-2",
+         "Grand total",
+      ]);
+      // every section adds to the grand total: 1000 + 100 + 200, 500 + 50 + 300
+      const grand = rows[rows.length - 1];
+      expect(grand[2]).to.equal("1,300.00");
+      expect(grand[3]).to.equal("850.00");
+
+      const buffer = await buildBudgetVsExpensePdf({
+         fyYear: "FY25",
+         range: "2024/07 - 2024/12",
+         tlName: "TL",
+         teams,
+      });
+      expect(isPdf(buffer)).to.equal(true);
+      keep("Budget-vs-Actual-teams.pdf", buffer);
+   });
+
+   it("keeps one entry per team for the email", function () {
+      const groups = teamGroups(
+         ["A", "B"],
+         [{ rcs: { X: 1 } }, null],
+         "rcs",
+         "rcs",
+      );
+      expect(groups).to.deep.equal([
+         { name: "A", rcs: { X: 1 } },
+         { name: "B", rcs: {} },
+      ]);
    });
 });
