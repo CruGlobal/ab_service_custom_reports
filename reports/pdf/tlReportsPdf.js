@@ -98,6 +98,7 @@ const STYLES = {
    subtitle: { fontSize: 12, color: "#475466", margin: [0, 0, 0, 2] },
    meta: { fontSize: 10, color: "#475466", margin: [0, 0, 0, 12] },
    th: { bold: true, fillColor: "#D3D3D3" },
+   team: { bold: true, fontSize: 11, fillColor: "#C9DAF8" },
    section: { bold: true, fillColor: "#F0F0F0" },
    summary: { fontSize: 10, margin: [0, 0, 0, 10] },
    total: { bold: true },
@@ -110,6 +111,38 @@ function createBuffer(docDefinition) {
 
 function today() {
    return new Date().toISOString().slice(0, 10);
+}
+
+function sortNames(names) {
+   return names.sort((a, b) =>
+      (a ?? "").toLowerCase().localeCompare((b ?? "").toLowerCase()),
+   );
+}
+
+export function teamLabel(name) {
+   return `Ministry Team: ${name}`;
+}
+
+// A table row that spans all columns and names the team of the RCs below it.
+function teamRow(name, colCount) {
+   return [
+      txt(teamLabel(name), { colSpan: colCount, style: "team" }),
+      ...Array(colCount - 1).fill(""),
+   ];
+}
+
+// [{ name, <key>: { RC: ... } }]: the teams in the order given, each with
+// its RCs sorted by name. Teams with no RCs are left out. Without a teams
+// list, all RCs are one group with no team name (no team row).
+function groupsOf(teams, key, single) {
+   const list = teams ?? [{ name: null, [key]: single }];
+   return list
+      .map((t) => ({
+         name: t.name,
+         data: t[key] ?? {},
+         rcNames: sortNames(Object.keys(t[key] ?? {})),
+      }))
+      .filter((g) => g.rcNames.length);
 }
 
 function detailRows(title, list) {
@@ -126,6 +159,16 @@ function detailRows(title, list) {
 
 /**
  * @function buildTeamMonthlyPdf
+ * @param {object} opts  see teamMonthlyDoc()
+ * @return {Promise<Buffer>}
+ */
+export function buildTeamMonthlyPdf(opts) {
+   return createBuffer(teamMonthlyDoc(opts));
+}
+
+/**
+ * @function teamMonthlyDoc
+ * The pdfmake document of the Team Monthly PDF.
  * @param {object} opts
  * @param {string} opts.month   the closed month as a calendar month, ex "2025/01"
  * @param {string} opts.tlName  the Team Leader's display name
@@ -133,20 +176,28 @@ function detailRows(title, list) {
  *                              { RC: { begin, income, expense, transfers, end,
  *                                      details?: { expenses, income,
  *                                                  transfers } } }
+ *                              Used when opts.teams is not given.
+ * @param {object[]} [opts.teams] [{ name, rcs }] one entry per Ministry Team,
+ *                              in the order to show. Each team's name is shown
+ *                              above its RCs.
  * @param {string} [opts.generatedAt]
- * @return {Promise<Buffer>}
+ * @return {object}
  */
-export function buildTeamMonthlyPdf({ month, tlName, rcs, generatedAt }) {
-   const rcNames = Object.keys(rcs ?? {}).sort((a, b) =>
-      (a ?? "").toLowerCase().localeCompare((b ?? "").toLowerCase()),
-   );
+export function teamMonthlyDoc({ month, tlName, rcs, teams, generatedAt }) {
+   const groups = groupsOf(teams, "rcs", rcs);
 
-   const summary = rcNames.map((rcName) => [
-      txt(rcName),
-      ...["begin", "income", "expense", "transfers", "end"].map((k) =>
-         txt(money(rcs[rcName]?.[k]), { alignment: "right" }),
-      ),
-   ]);
+   const summary = [];
+   groups.forEach((g) => {
+      if (g.name != null) summary.push(teamRow(g.name, 6));
+      g.rcNames.forEach((rcName) => {
+         summary.push([
+            txt(rcName),
+            ...["begin", "income", "expense", "transfers", "end"].map((k) =>
+               txt(money(g.data[rcName]?.[k]), { alignment: "right" }),
+            ),
+         ]);
+      });
+   });
    if (!summary.length) {
       summary.push([
          txt("No data", { colSpan: 6, color: "#888888" }),
@@ -159,26 +210,29 @@ export function buildTeamMonthlyPdf({ month, tlName, rcs, generatedAt }) {
    }
 
    const details = [];
-   rcNames.forEach((rcName) => {
-      const d = rcs[rcName]?.details;
-      if (!d) return;
-      details.push({
-         table: {
-            headerRows: 1,
-            widths: [70, "*", 90],
-            body: [
-               [txt(rcName, { colSpan: 3, style: "th" }), "", ""],
-               ...detailRows("Expenses", d.expenses),
-               ...detailRows("Income", d.income),
-               ...detailRows("Transfers", d.transfers),
-            ],
-         },
-         layout: "lightHorizontalLines",
-         margin: [0, 12, 0, 0],
+   groups.forEach((g) => {
+      g.rcNames.forEach((rcName) => {
+         const d = g.data[rcName]?.details;
+         if (!d) return;
+         details.push({
+            table: {
+               headerRows: g.name != null ? 2 : 1,
+               widths: [70, "*", 90],
+               body: [
+                  ...(g.name != null ? [teamRow(g.name, 3)] : []),
+                  [txt(rcName, { colSpan: 3, style: "th" }), "", ""],
+                  ...detailRows("Expenses", d.expenses),
+                  ...detailRows("Income", d.income),
+                  ...detailRows("Transfers", d.transfers),
+               ],
+            },
+            layout: "lightHorizontalLines",
+            margin: [0, 12, 0, 0],
+         });
       });
    });
 
-   return createBuffer({
+   return {
       info: { title: `Team Monthly Report ${month}` },
       pageMargins: [40, 40, 40, 50],
       defaultStyle: { font: "Roboto", fontSize: 9 },
@@ -209,7 +263,7 @@ export function buildTeamMonthlyPdf({ month, tlName, rcs, generatedAt }) {
          },
          ...details,
       ],
-   });
+   };
 }
 
 // Same rule and colors as the web page (budget-vs-expense.ejs): red when the
@@ -233,6 +287,16 @@ export function rowColor(actual, budget) {
 
 /**
  * @function buildBudgetVsExpensePdf
+ * @param {object} opts  see budgetVsExpenseDoc()
+ * @return {Promise<Buffer>}
+ */
+export function buildBudgetVsExpensePdf(opts) {
+   return createBuffer(budgetVsExpenseDoc(opts));
+}
+
+/**
+ * @function budgetVsExpenseDoc
+ * The pdfmake document of the Budget vs. Actual PDF.
  * Rows are sorted red first, then yellow, then the rest (by project number
  * inside each color).
  * @param {object} opts
@@ -245,14 +309,21 @@ export function rowColor(actual, budget) {
  *                                        total_actual_expense,
  *                                        <project number>: { project_name,
  *                                           budget_amount, actual_expense } } }
+ *                                Used when opts.teams is not given.
+ * @param {object[]} [opts.teams] [{ name, rcInfos }] one entry per Ministry
+ *                                Team, in the order to show. Each team's name
+ *                                is shown above its RCs. An RC in two teams
+ *                                shows under both, but counts once in the
+ *                                grand total.
  * @param {string} [opts.generatedAt]
- * @return {Promise<Buffer>}
+ * @return {object}
  */
-export function buildBudgetVsExpensePdf({
+export function budgetVsExpenseDoc({
    fyYear,
    range,
    tlName,
    rcInfos,
+   teams,
    generatedAt,
 }) {
    const body = [
@@ -267,13 +338,16 @@ export function buildBudgetVsExpensePdf({
 
    let totalBudget = 0;
    let totalActual = 0;
+   const counted = new Set();
 
-   const rcNames = Object.keys(rcInfos ?? {}).sort((a, b) =>
-      (a ?? "").toLowerCase().localeCompare((b ?? "").toLowerCase()),
-   );
+   const groups = groupsOf(teams, "rcInfos", rcInfos);
 
-   rcNames.forEach((rcName) => {
-      const rc = rcInfos[rcName];
+   groups.forEach((g) => {
+      if (g.name != null) body.push(teamRow(g.name, 5));
+      g.rcNames.forEach((rcName) => addRc(rcName, g.data[rcName]));
+   });
+
+   function addRc(rcName, rc) {
       body.push([
          txt(rcName, { colSpan: 5, bold: true, fillColor: "#F0F0F0" }),
          "",
@@ -327,11 +401,13 @@ export function buildBudgetVsExpensePdf({
             alignment: "right",
          }),
       ]);
+      if (counted.has(rcName)) return;
+      counted.add(rcName);
       totalBudget += rc.total_budget_amount ?? 0;
       totalActual += rc.total_actual_expense ?? 0;
-   });
+   }
 
-   if (!rcNames.length) {
+   if (!groups.length) {
       body.push([
          txt("No data", { colSpan: 5, color: "#888888" }),
          "",
@@ -352,7 +428,7 @@ export function buildBudgetVsExpensePdf({
       }),
    ]);
 
-   return createBuffer({
+   return {
       info: { title: `Budget vs. Actual ${fyYear}` },
       pageMargins: [40, 40, 40, 50],
       defaultStyle: { font: "Roboto", fontSize: 9 },
@@ -370,7 +446,7 @@ export function buildBudgetVsExpensePdf({
             layout: "lightHorizontalLines",
          },
       ],
-   });
+   };
 }
 
 export default { buildTeamMonthlyPdf, buildBudgetVsExpensePdf };
