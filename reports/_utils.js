@@ -1,6 +1,15 @@
+// One shared formatter. number.toLocaleString("en-US", {...}) builds a new
+// formatter on every call, which is slow when a report formats many numbers.
+// Same locale and options, so the output is the same.
+const numberFormat = new Intl.NumberFormat("en-US", {
+   minimumFractionDigits: 2,
+   maximumFractionDigits: 2,
+});
+
 export default {
    valueFormat: (number) => {
       if (number == null) return;
+      if (typeof number == "number") return numberFormat.format(number);
       else if (!number.toLocaleString) number = parseFloat(number);
 
       return number.toLocaleString("en-US", {
