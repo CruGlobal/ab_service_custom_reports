@@ -117,34 +117,20 @@ async function getProjectBudgets(modelProjectBudget, teams, rcs, year) {
       ],
    };
 
-   const teamCond = {
-      glue: "or",
-      rules: [],
-   };
-   teams.forEach((team) => {
-      teamCond.rules.push({
-         key: FIELD_IDS.BUDGET_TEAM,
-         rule: "equals",
-         value: team,
-      });
+   // One IN list matches the same rows as one "equals" rule per value, and
+   // is much faster for the DB with hundreds of RCs.
+   condProject.rules.push({
+      key: FIELD_IDS.BUDGET_TEAM,
+      rule: "in",
+      value: teams,
    });
-   condProject.rules.push(teamCond);
 
    if (rcs.length) {
-      const rcCond = {
-         glue: "or",
-         rules: [],
-      };
-
-      rcs.forEach((rc) => {
-         rcCond.rules.push({
-            key: FIELD_IDS.BUDGET_RC,
-            rule: "equals",
-            value: rc,
-         });
+      condProject.rules.push({
+         key: FIELD_IDS.BUDGET_RC,
+         rule: "in",
+         value: rcs,
       });
-
-      condProject.rules.push(rcCond);
    }
    if (year) {
       condProject.rules.push({
@@ -214,32 +200,20 @@ async function getActualExpense(modelTeamJEArchive, teams, rcs, year) {
       ],
    };
 
-   const teamCond = {
-      glue: "or",
-      rules: [],
-   };
-   teams.forEach((team) => {
-      teamCond.rules.push({
-         key: FIELD_IDS.EXPENSE_TEAM,
-         rule: "equals",
-         value: team,
-      });
+   // One IN list matches the same rows as one "equals" rule per value, and
+   // is much faster for the DB with hundreds of RCs.
+   cond.rules.push({
+      key: FIELD_IDS.EXPENSE_TEAM,
+      rule: "in",
+      value: teams,
    });
-   cond.rules.push(teamCond);
 
    if (rcs.length) {
-      const rcCond = {
-         glue: "or",
-         rules: [],
-      };
-      rcs.forEach((rc) => {
-         rcCond.rules.push({
-            key: FIELD_IDS.EXPENSE_RC,
-            rule: "equals",
-            value: rc,
-         });
+      cond.rules.push({
+         key: FIELD_IDS.EXPENSE_RC,
+         rule: "in",
+         value: rcs,
       });
-      cond.rules.push(rcCond);
    }
 
    return await modelTeamJEArchive.findAll({
@@ -549,6 +523,11 @@ export default {
 
       return data;
    },
+
+   // Drop the template's indentation and blank lines from the HTML. They
+   // were most of the page (19 MB for all teams), and the browser shows the
+   // page the same without them.
+   renderOptions: { rmWhitespace: true },
 
    template: () => {
       return fs.readFileSync(
