@@ -108,17 +108,14 @@ async function getBalances(AB, req, teams, rcs, fyper) {
    // the balances of every RC in the period.
    if (!rcs?.length) return [];
 
-   // Pull Balances with all of my RCs
+   // Pull Balances with all of my RCs.
+   // One IN list matches the same rows as one "equals" rule per RC, and the
+   // DB can use the RC Code index for it (much faster with 700 RCs).
    if (rcs?.length) {
       rules.push({
-         glue: "or",
-         rules: rcs.map((rc) => {
-            return {
-               key: FIELD_IDS.BALANCE_RCCode,
-               rule: "equals",
-               value: rc,
-            };
-         }),
+         key: FIELD_IDS.BALANCE_RCCode,
+         rule: "in",
+         value: rcs,
       });
    }
 
