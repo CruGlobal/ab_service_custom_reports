@@ -75,7 +75,8 @@ export default {
 
          const template = report.template();
 
-         const html = ejs.render(template, data);
+         // A report can pass ejs options, ex { rmWhitespace: true }.
+         const html = ejs.render(template, data, report.renderOptions ?? {});
 
          cb(null, html);
       } catch (err) {

@@ -524,6 +524,11 @@ export default {
       return data;
    },
 
+   // Drop the template's indentation and blank lines from the HTML. They
+   // were most of the page (19 MB for all teams), and the browser shows the
+   // page the same without them.
+   renderOptions: { rmWhitespace: true },
+
    template: () => {
       return fs.readFileSync(
          path.join(__dirname, "templates", "budget-vs-expense.ejs"),
